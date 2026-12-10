@@ -401,16 +401,16 @@ const loadJs=src=>new Promise((ok,no)=>{const s=document.createElement("script")
 async function getModel(){
   if(model)return model;
   const st=$("phStatus"),pg=$("phProg");pg.classList.remove("hide");st.textContent="Loading the bike detector…";
-  await loadJs("lib/tf.min.js");await loadJs("lib/coco-ssd.min.js");
+  await loadJs("tf.min.js");await loadJs("coco-ssd.min.js");
   // Shows real download progress for the model files. (Also decodes base64 .txt shards, if a host can't serve binary files.)
   const TOTAL=18561843,of=window.fetch;let got=0;
-  window.fetch=async(u,o)=>{const res=await of(u,o),s=String(u&&u.url||u);if(!/model\//.test(s)||!res.body)return res;
+  window.fetch=async(u,o)=>{const res=await of(u,o),s=String(u&&u.url||u);if(!/\/(?:model\.json|group1-shard[1-5]of5(?:\.txt)?)(?:[?#]|$)/.test(s)||!res.body)return res;
     const rd=res.body.getReader(),parts=[];for(;;){const{done:dn,value}=await rd.read();if(dn)break;parts.push(value);got+=value.length;pg.value=Math.min(1,got/TOTAL);st.textContent=`Loading the bike detector… ${(got/1048576).toFixed(1)} of 17.7 MB`}
     const blob=new Blob(parts);
     if(!/\.txt(\?|$)/.test(s))return new Response(blob,{status:res.status,headers:res.headers});
     const bin=atob(await blob.text()),buf=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
     return new Response(buf.buffer,{status:200,headers:{"Content-Type":"application/octet-stream"}})};
-  try{model=await cocoSsd.load({modelUrl:new URL("model/model.json",location.href).href})}finally{window.fetch=of;pg.classList.add("hide")}
+  try{model=await cocoSsd.load({modelUrl:new URL("model.json",location.href).href})}finally{window.fetch=of;pg.classList.add("hide")}
   return model;
 }
 $("ph").addEventListener("change",async e=>{
