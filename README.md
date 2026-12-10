@@ -44,9 +44,9 @@ Then open http://localhost:8000 in a browser.
 | Path | What it is |
 | --- | --- |
 | `index.html` | The whole app: layout, styles, simulation and photo counting |
-| `lib/tf.min.js` | TensorFlow.js 4.22.0 |
-| `lib/coco-ssd.min.js` | COCO-SSD 2.2.3 object detection wrapper |
-| `model/` | COCO-SSD model weights (about 18 MB), loaded the first time someone counts a photo |
+| `tf.min.js` | TensorFlow.js 4.22.0 |
+| `coco-ssd.min.js` | COCO-SSD 2.2.3 object detection wrapper |
+| `model.json` and `group1-shard*of5` | COCO-SSD model weights (about 18 MB), loaded the first time someone counts a photo |
 
 ## Built with
 
