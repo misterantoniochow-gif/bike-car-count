@@ -4,6 +4,8 @@ Know which Caltrain bike car has room before your train pulls in.
 
 Built for the Peninsula Innovation Hackathon.
 
+**[Try the live demo](https://misterantoniochow-gif.github.io/bike-car-count/)**
+
 ## The problem
 
 Every Caltrain electric train has two bike cars with 36 racks each. On the platform, you can't tell which car is full until the doors open. Pick the wrong door and you're turned away, then you wait for the next train.
