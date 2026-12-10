@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bike Car Count</title>
+<meta name="claude:search" content="A working prototype of a Caltrain bike-car tracker. Riders see how many bike rack spots each bike car will have when the next train reaches their station, tag the stop where they get off, and count bikes from a photo with object detection that runs in the browser. A line map runs a simulated morning of trains and riders and compares how many cyclists get bumped with and without the app. Styled like a station sign with a yellow platform-edge stripe.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain platform signage, calm and exact, a commuter's tool.
+   IDEA: the station platform: a dark sign, the yellow tactile edge, bike racks as slots.
+   PICTURE: each bike car drawn as its 36 rack slots, filled or open.
+   COLOUR and TYPE: charcoal sign, concrete ground, platform-edge yellow, signal red for full; Barlow Condensed figures, Barlow text.
+   LAYOUT: sign header with clock and tabs, then one view at a time: platform, on board, line. */
+:root{color-scheme:light dark;--bg:light-dark(#e9e7e1,#101214);--panel:light-dark(#fff,#1a1d20);--ink:light-dark(#15171a,#eeece6);--mute:light-dark(#555960,#a2a6ac);--line:light-dark(#d2cfc7,#2e3237);--slot:light-dark(#dedbd3,#272b30);--yel:#f2c230;--red:light-dark(#c3202c,#ff6b70);--sign:#16181b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h2{font-size:clamp(28px,5vw,40px);text-wrap:balance}h3{font-size:22px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 max(4vw,16px)}
+.note{font-size:13px;color:var(--mute);margin:0}
+button,select,input{font:inherit;color:inherit}
+button,select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 14px;cursor:pointer}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.hide{display:none!important}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;padding:3px;background:var(--panel);gap:3px}
+.seg button{border:0;min-height:40px;background:transparent}
+.seg button[aria-pressed=true]{background:var(--yel);color:#15171a;font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="bk" viewBox="0 0 24 16"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="11" r="3.8"/><circle cx="19" cy="11" r="3.8"/><path d="M5 11l4-7h7l3 7M9 4l4 7H5M13 11l3-7M14.5 2.5h3"/></g></symbol></svg>
+
+<style>
+.sign{background:var(--sign);color:#f3f1ea}
+.sign .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding-top:14px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto}
+.brand h1{font-size:30px}
+.brand .logo{width:40px;height:40px;border-radius:9px;background:var(--yel);color:#15171a;display:grid;place-items:center}
+.brand .logo svg{width:28px;height:20px}
+.brand p{margin:0;font-size:14px;color:#b9b6ae}
+.clock{display:flex;align-items:center;gap:4px;background:#22252a;border:1px solid #33373c;border-radius:14px;padding:4px 4px 4px 14px}
+.clock .lbl{font-size:13px;color:#9d9a93;margin-right:6px;line-height:1.1}
+.clock .num{font-size:26px;color:var(--yel);min-width:5.4ch;margin-right:6px;font-variant-numeric:tabular-nums}
+.sign button{background:transparent;border:0;color:#f3f1ea;min-height:44px;min-width:44px;padding:0 10px;border-radius:10px;display:inline-grid;place-items:center}
+.sign button:hover{background:#2e3237}
+.sign button[aria-pressed=true]{background:#f3f1ea;color:#15171a}
+.sign button svg{width:18px;height:18px}
+.clock .sp{display:flex;gap:2px;padding:0 2px;border-inline:1px solid #33373c}
+@media(max-width:600px){.clock{width:100%}.clock .num{flex:1}.sign button{min-width:42px;padding:0 6px}.brand p{font-size:13px}}
+@media(max-width:400px){.clock .lbl{display:none}}
+nav.tabs{display:flex;gap:6px;width:100%;margin-top:4px}
+nav.tabs a{flex:1;text-align:center;padding:11px 6px;border-radius:10px 10px 0 0;color:#cfccc4;text-decoration:none;font-weight:600;background:#22252a}
+nav.tabs a[aria-current=page]{background:var(--yel);color:#15171a}
+.edge{height:16px;background:var(--yel) radial-gradient(circle,#c99a12 2.2px,transparent 2.8px) 3px 3px/10px 10px}
+</style>
+<header class="sign">
+  <div class="wrap">
+    <div class="brand"><div class="logo"><svg><use href="#bk"/></svg></div><div><h1>Bike Car Count</h1><p>Know which bike car has room before the train pulls in.</p></div></div>
+    <div class="clock" role="group" aria-label="Demo clock"><span class="lbl">Demo<br>clock</span><span class="num" id="clk">7:25 am</span>
+      <button id="play" aria-label="Pause"></button>
+      <span class="sp"><button data-sp="1" aria-pressed="false">1×</button><button data-sp="10" aria-pressed="true">10×</button><button data-sp="60" aria-pressed="false">60×</button></span>
+      <button id="rst" aria-label="Restart the morning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button></div>
+    <nav class="tabs"><a href="#platform" aria-current="page">Platform</a><a href="#onboard">On board</a><a href="#line">Line</a></nav>
+  </div>
+  <div class="edge"></div>
+</header>
+
+<style>
+.view{padding:22px 0 40px}
+.pick{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;margin-bottom:18px}
+.pick label{display:grid;gap:4px;font-size:14px;color:var(--mute);font-weight:600}
+.pick select{min-width:220px;color:var(--ink);font-size:16px}
+.hero{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(16px,3vw,28px);display:grid;gap:16px}
+.kicker{margin:0;font-weight:600;color:var(--mute)}
+.cars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.car{position:relative;padding:18px 0 16px}
+.car .body{position:relative;border-radius:26px 26px 12px 12px;background:linear-gradient(180deg,light-dark(#f7f6f2,#30343a),light-dark(#e3e1da,#24282d));border:1px solid light-dark(#cbc8bf,#3a3f45);padding:12px 12px 16px;display:grid;gap:10px;box-shadow:inset 0 -6px 0 var(--stripe,light-dark(#bdb9af,#454a51)),0 8px 18px -10px rgb(0 0 0/.35)}
+.car.best .body{--stripe:var(--yel)}.car.isfull .body{--stripe:var(--red)}
+.car .win{height:12px;border-radius:6px;background:repeating-linear-gradient(90deg,light-dark(#4a5560,#151a1f) 0 30px,transparent 30px 38px);opacity:.85;margin:0 10px}
+.car header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px}
+.car h3{font-size:20px;display:flex;align-items:center;gap:8px}.car h3 svg{width:26px;height:18px;color:var(--mute)}
+.car .in{background:var(--panel);border-radius:12px;padding:10px;border:1px solid light-dark(#e2dfd8,#33373c)}
+.car::after{content:"";position:absolute;left:4%;right:4%;bottom:6px;height:3px;border-radius:2px;background:light-dark(#b9b5ab,#3d4248)}
+.bog{position:absolute;bottom:8px;width:18%;height:10px;border-radius:0 0 8px 8px;background:light-dark(#4a4e55,#0b0d0f);left:12%}.bog+.bog{left:auto;right:12%}
+.pin{position:absolute;top:-6px;right:22px;z-index:1;background:var(--yel);color:#15171a;font-weight:700;font-size:14px;padding:4px 12px;border-radius:8px;animation:bob 2.4s ease-in-out infinite}
+.pin::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-bottom:0;border-top-color:var(--yel)}
+@keyframes bob{50%{transform:translateY(-3px)}}
+.car .big{font-size:clamp(32px,5vw,44px);white-space:nowrap;font-variant-numeric:tabular-nums}
+.car .big small{font-size:.55em;font-weight:600;margin-left:4px}
+.car .big.full{color:var(--red)}
+.rack{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px}
+.slot{aspect-ratio:1.35;border-radius:5px;display:grid;place-items:center}
+.slot.f{background:var(--slot);color:light-dark(#6b6f76,#8c9097)}
+.slot.o{background:color-mix(in srgb,var(--yel) 14%,transparent);border:2px solid var(--yel)}
+.slot.q{background:var(--slot);color:var(--mute);font:700 12px Barlow}
+.slot svg{width:78%;height:70%}
+.hero-foot{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+.board{margin-top:22px;background:var(--sign);color:#f1efe8;border-radius:18px;padding:18px clamp(16px,3vw,28px) 10px;box-shadow:inset 0 0 0 1px #2c3035}
+.board h3{color:#f1efe8}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{text-align:left;font-size:13px;color:#8f8c85;font-weight:600;padding:10px 6px 6px;border-bottom:1px solid #2c3035}
+td{padding:9px 6px;border-bottom:1px solid #26292e;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.board td{font:600 21px "Barlow Condensed",Barlow,sans-serif;color:#f6c94a}
+.board td:first-child,.board td.t{color:#f1efe8}
+td.r,th.r{text-align:right}
+td .full{color:#ff6b70}
+.chip{display:inline-block;font:700 15px "Barlow Condensed",Barlow,sans-serif;padding:1px 8px;border-radius:6px;border:1.5px solid var(--yel);color:var(--yel);vertical-align:2px}
+.kicker b{white-space:nowrap}
+.kicker .chip{color:var(--ink);background:var(--yel);border-color:var(--yel);margin-right:4px}
+.foot{margin-top:16px}
+@media(max-width:600px){.cars{grid-template-columns:minmax(0,1fr)}.pick select{min-width:0;width:100%}.pick label{flex:1 1 100%}.rack{gap:3px}}
+</style>
+<main>
+<section id="v-platform" class="view">
+  <div class="wrap">
+    <div class="pick">
+      <label>I'm waiting at<select id="st"></select></label>
+      <div class="seg" role="group" aria-label="Direction"><button data-dir="S" aria-pressed="true">To San Jose</button><button data-dir="N" aria-pressed="false">To San Francisco</button></div>
+    </div>
+    <div class="hero">
+      <div><p class="kicker" id="trainLine">Loading the morning…</p><h2 id="advice">&nbsp;</h2></div>
+      <div class="cars" id="cars"></div>
+      <div class="hero-foot"><p class="note" id="fresh"></p><button id="cmp" aria-pressed="false">Compare: what you know today</button></div>
+    </div>
+    <div class="board">
+      <h3>Next trains at <span id="stName"></span></h3>
+      <table><thead><tr><th>Train</th><th>Arrives</th><th class="r">Bike car 1</th><th class="r">Bike car 2</th></tr></thead><tbody id="brd"></tbody></table>
+    </div>
+    <p class="note foot">Stations and the 36-bikes-per-car limit are real. The timetable and riders are simulated for this demo. Independent student project, not affiliated with Caltrain.</p>
+  </div>
+</section>
+
+<style>
+.ov{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(16px,3vw,26px);display:grid;gap:14px}
+.panel p{margin:0}
+.field{display:grid;gap:4px;font-size:14px;font-weight:600;color:var(--mute)}
+.field select{color:var(--ink);font-size:16px;width:100%}
+.where{font-size:18px;font-weight:600}
+.tagcard{position:relative;background:#f7e9b0;color:#15171a;border-radius:10px 22px 22px 10px;padding:18px 18px 18px 44px;display:grid;gap:4px;box-shadow:0 2px 0 #d8c37a}
+.tagcard::before{content:"";position:absolute;left:14px;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;background:var(--panel);box-shadow:inset 0 0 0 3px #c9b064}
+.tagcard .num{font-size:clamp(30px,6vw,44px);text-transform:uppercase}
+.tagcard small{font-weight:600;font-size:14px}
+.tagcard .x{justify-self:start;min-height:36px;margin-top:6px;background:transparent;border-color:#bfa75c;color:#15171a}
+.file{display:inline-flex;align-items:center;justify-content:center;min-height:48px;border-radius:12px;background:var(--yel);color:#15171a;font-weight:700;padding:0 18px;cursor:pointer;justify-self:start}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.file:focus-within{outline:3px solid var(--ink);outline-offset:2px}
+.phbox{border-radius:12px;overflow:hidden;background:var(--slot);min-height:120px;display:grid;place-items:center}
+.phbox canvas{width:100%;height:auto;display:block}
+.phbox .empty{color:var(--mute);font-size:14px;padding:20px;text-align:center}
+progress{width:100%;height:10px;accent-color:var(--yel)}
+.adj{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.adj .num{font-size:40px;min-width:2.2ch;text-align:center}
+.adj button{width:48px;font-size:22px;padding:0}
+@media(max-width:760px){.ov{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="v-onboard" class="view hide">
+  <div class="wrap ov">
+    <div class="panel">
+      <h2>Tag your bike</h2>
+      <p class="where" id="obWhere"></p>
+      <label class="field">I'm on train<select id="obTrain"></select></label>
+      <div class="field">My bike is in<div class="seg" role="group" aria-label="Bike car"><button data-car="0" aria-pressed="true">Bike car 1</button><button data-car="1" aria-pressed="false">Bike car 2</button></div></div>
+      <label class="field">Getting off at<select id="obDest"></select></label>
+      <button class="primary" id="tagBtn">Tag my bike</button>
+      <div class="tagcard hide" id="tag" aria-live="polite"></div>
+      <p class="note">This replaces the paper destination tag. Your stop tells riders down the line when your rack opens up.</p>
+    </div>
+    <div class="panel">
+      <h2>Count the racks from a photo</h2>
+      <p>Snap the racks in your bike car. A detector runs on your phone, boxes each bike, and resets the count for everyone down the line.</p>
+      <label class="file">Take or choose a photo<input type="file" accept="image/*" id="ph"></label>
+      <progress id="phProg" class="hide" max="1" value="0"></progress>
+      <p class="note" id="phStatus" aria-live="polite">The detector (about 18 MB) loads the first time you use it.</p>
+      <div class="phbox"><canvas id="cv" class="hide"></canvas><div class="empty" id="phEmpty">Your photo and the detected bikes show here.</div></div>
+      <div class="adj"><button id="mi" aria-label="One fewer bike">−</button><span class="num" id="cnt">0</span><button id="pl" aria-label="One more bike">+</button><span>bikes in <b id="phCar">Bike car 1</b></span></div>
+      <button class="primary" id="saveCnt">Save count</button>
+      <p class="note">Stacked bikes can hide each other, so check the number and fix it with − and + before saving. No photo? Count by hand with the same buttons.</p>
+    </div>
+  </div>
+</section>
+
+<style>
+.lhead{display:grid;gap:14px;margin-bottom:18px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.stat .num{font-size:clamp(38px,7vw,54px);display:block}
+.stat.bad .num{color:var(--red)}
+.slider{display:grid;gap:4px;font-weight:600;font-size:14px;color:var(--mute)}
+.slider input{width:100%;accent-color:var(--ink);height:30px}
+.map{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:10px 0}
+.row{height:34px;display:flex;align-items:center;gap:12px;padding-left:22px;position:relative;font-size:15px}
+.row::before{content:"";position:absolute;left:31px;top:0;bottom:0;width:4px;background:var(--line)}
+.row:first-child::before{top:50%}.row:last-child::before{bottom:50%}
+.dot{width:22px;height:22px;flex:none;display:grid;place-items:center;position:relative;z-index:1}
+.dot i{width:12px;height:12px;border-radius:50%;background:var(--panel);border:3px solid var(--ink)}
+.row.me{font-weight:700}.row.me .dot i{background:var(--yel);border-color:var(--yel);width:16px;height:16px}
+.pills{position:absolute;inset:10px 10px 10px auto;width:min(230px,56%)}
+@media(max-width:600px){.pills{width:min(205px,54%)}.row{font-size:14px}.pill{padding:5px 8px;gap:0 8px}}
+.pill{position:absolute;right:0;transform:translateY(-50%);border:1px solid #33373c;background:var(--sign);color:#f3f1ea;border-radius:10px;padding:6px 10px;display:grid;grid-template-columns:auto 1fr;gap:0 10px;align-items:center;font-size:13px;width:100%;transition:top .45s linear;box-shadow:0 2px 6px rgb(0 0 0/.25)}
+.pill b{font:700 20px "Barlow Condensed",Barlow,sans-serif;grid-row:span 2;color:var(--yel)}
+.mb{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.mb span{flex:1;height:7px;background:#3a3e44;border-radius:4px;overflow:hidden}
+.mb span i{display:block;height:100%;background:var(--yel)}
+.mb span i.full{background:#ff6b70}
+.mb em{font-style:normal;color:#a9a6a0}
+.ltab{margin-top:22px}
+.ltab .scroll{overflow-x:auto}
+.ltab td{font-size:18px}
+@media(max-width:600px){.ltab th:nth-child(2),.ltab td:nth-child(2){display:none}.ltab td{font-size:16px}.ltab th,.ltab td{padding-inline:4px}}
+</style>
+<section id="v-line" class="view hide">
+  <div class="wrap">
+    <div class="lhead">
+      <div class="pick" style="margin:0"><h2 id="lineTitle" style="margin-right:auto">Southbound this morning</h2><div class="seg" role="group" aria-label="Direction"><button data-dir="S" aria-pressed="true">To San Jose</button><button data-dir="N" aria-pressed="false">To San Francisco</button></div></div>
+      <div class="stats"><div class="stat bad"><span class="num" id="bNo">0</span>riders bumped without the app</div><div class="stat"><span class="num" id="bYes">0</span>bumped when <b id="adPct">50%</b> of riders use it</div></div>
+      <label class="slider">Riders using the app: <span id="adLbl">50%</span><input type="range" id="ad" min="10" max="100" step="5" value="50"></label>
+      <p class="note">The app can't add racks. It sends riders to the car with room instead of the one that's full, and shows which trains really overflow. Bars show the app's estimate; the number in brackets is the simulated true count.</p>
+    </div>
+    <div class="map" id="map"><div id="rows"></div><div class="pills" id="pills"></div></div>
+    <div class="board ltab">
+      <h3>Which trains overflow</h3>
+      <div class="scroll"><table><thead><tr><th>Train</th><th>Leaves</th><th class="r">Most bikes on board</th><th>Where</th><th class="r">Bumped, no app</th><th class="r">Bumped, with app</th></tr></thead><tbody id="ovt"></tbody></table></div>
+    </div>
+    <p class="note foot">Simulated riders on a sample timetable. Stations and the 72 bike spaces per train are real.</p>
+  </div>
+</section>
+</main>
+
+<style>
+.toast{position:fixed;left:50%;bottom:18px;transform:translate(-50%,20px);opacity:0;background:var(--sign);color:#f3f1ea;padding:12px 16px;border-radius:12px;max-width:min(92vw,520px);font-size:15px;transition:.25s;pointer-events:none;z-index:9;box-shadow:0 4px 14px rgb(0 0 0/.3)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+{
+const CAP=36;
+const ST=[["San Francisco",0],["22nd Street",4],["Bayshore",9],["South San Francisco",14],["San Bruno",18],["Millbrae",22],["Burlingame",26],["San Mateo",29],["Hayward Park",32],["Hillsdale",35],["Belmont",38],["San Carlos",41],["Redwood City",45],["Menlo Park",50],["Palo Alto",53],["California Ave",57],["San Antonio",61],["Mountain View",64],["Sunnyvale",69],["Lawrence",73],["Santa Clara",78],["San Jose Diridon",84]];
+const N=ST.length;
+// Weights in travel order. Southbound mornings: many board up north, many get off at Peninsula and South Bay job centers.
+const W={S:{on:[10,6,1,2,1,4,2,4,1,2,1,1.5,3,1,2,1,.5,1.5,.5,.3,.3,0],off:[0,.3,.2,1,.5,1,1,2,.5,1.5,.7,1.5,4,4,7,3,2,7,5,2,2,4]},
+         N:{on:[5,1.5,1,2,4,1,1.5,4,2,3,1,.7,1.5,.5,2.5,1,1.5,.5,1,.3,.2,0],off:[0,.3,.3,.7,1.5,.5,1,3,1.5,2.5,1,.7,1.5,.5,2.5,1,2,.5,1.5,.5,5,10]}};
+const nm=d=>d==="S"?ST.map(s=>s[0]):ST.map(s=>s[0]).reverse();
+const mn=d=>d==="S"?ST.map(s=>s[1]):ST.map(s=>84-s[1]).reverse();
+const rng=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const fmt=m=>{m=Math.round(m);let h=Math.floor(m/60);const mm=m%60,ap=h>=12?"pm":"am";h=h%12||12;return h+":"+String(mm).padStart(2,"0")+" "+ap};
+const $=id=>document.getElementById(id);
+const pickW=(w,lo,hi,u)=>{let s=0;for(let i=lo;i<=hi;i++)s+=w[i];let x=u*s;for(let i=lo;i<=hi;i++){x-=w[i];if(x<=0&&w[i]>0)return i}return hi};
+const sumOn={},tailOff={};
+for(const d of["S","N"]){const w=W[d];sumOn[d]=w.on.slice(0,N-1).reduce((a,b)=>a+b,0);tailOff[d]=w.off.map((_,j)=>w.off.slice(j+1).reduce((a,b)=>a+b,0))}
+
+// ---- Trains and riders (deterministic sample morning) ----
+const TR=[];
+for(const [d,base,lo,hi,seed] of [["S",410,62,47,11],["N",400,40,52,29]]){
+  const m=mn(d);
+  for(let k=0;k<8;k++){
+    const r=rng(seed*1000+k*7),dep=base+20*k,peak=Math.exp(-((((dep+40)-478)/48)**2));
+    const demand=Math.round(lo+hi*peak+(r()-.5)*10);
+    const tr={id:d+(k+1),dir:d,dep,demand,arr:[],dp:[],base:[],photos:[]};
+    for(let j=0;j<N;j++){tr.arr[j]=dep+m[j]+.6*j;tr.dp[j]=j?tr.arr[j]+.6:dep}
+    for(let i=0;i<demand;i++){const o=pickW(W[d].on,0,N-2,r()),de=pickW(W[d].off,o+1,N-1,r());tr.base.push({o,d:de,u:r(),u2:r(),u3:r()})}
+    tr.base.sort((a,b)=>a.o-b.o);
+    tr.pr=r;tr.pseed=seed*31+k;
+    TR.push(tr);
+  }
+}
+let A=.5,you=null,userPhotos=[];
+function simTrain(tr,a,write){
+  const rs=tr.base.slice();if(you&&you.t===tr)rs.push(you);rs.sort((x,y)=>x.o-y.o);
+  let on=[[],[]],bump=0,peak=0,peakAt=0;
+  for(let j=0;j<N;j++){
+    on=on.map(c=>c.filter(r=>r.d!==j));
+    for(const r of rs){if(r.o!==j)continue;
+      const app=!!r.you||r.u<a,sp=[CAP-on[0].length,CAP-on[1].length];
+      let p=r.you?r.pick:app?(sp[0]===sp[1]?(r.u2<.5?0:1):(sp[0]>sp[1]?0:1)):(r.u2<.5?0:1);
+      if(!r.you&&sp[p]<=0){p=(sp[1-p]>0&&(app||r.u3<.35))?1-p:-1}
+      if(write){r.app=app;r.car=p}
+      if(p<0)bump++;else on[p].push(r);
+    }
+    const l=on[0].length+on[1].length;if(l>peak){peak=l;peakAt=j}
+  }
+  if(write){tr.rs=rs;tr.peak=peak;tr.peakAt=peakAt;tr.b1=bump}else tr.b0=bump;
+}
+const onAt=(tr,c,t)=>tr.rs.filter(r=>r.car===c&&tr.dp[r.o]<=t&&t<tr.arr[r.d]);
+function rerun(){
+  for(const tr of TR){simTrain(tr,0,false);simTrain(tr,A,true);
+    const r=rng(tr.pseed);tr.photos=[];
+    for(let j=1;j<N-1;j++)for(let c=0;c<2;c++){const t=tr.dp[j]+.4,on=onAt(tr,c,t);
+      if(r()<.3&&on.length>=8){const set=on.filter(x=>x.app);tr.photos.push({c,t,j,n:on.length,untr:on.length-set.length,set,who:"a rider"})}}
+    for(const p of userPhotos)if(p.tr===tr)tr.photos.push(p);
+    tr.photos.sort((a,b)=>a.t-b.t);
+  }
+}
+const lastDep=(tr,t)=>{let i=-1;for(let j=0;j<N;j++)if(tr.dp[j]<=t)i=j;return i};
+const done=(tr,t)=>t>=tr.arr[N-1];
+const atStop=(tr,t)=>{for(let j=0;j<N;j++)if(tr.arr[j]<=t&&t<tr.dp[j])return j;return -1};
+function fpos(tr,t){if(t<tr.dep)return -1;for(let j=1;j<N;j++){if(t<tr.arr[j])return(j-1)+(t-tr.dp[j-1])/(tr.arr[j]-tr.dp[j-1]);if(t<tr.dp[j])return j}return N-1}
+// The app's view: tagged riders it knows, plus untagged bikes from the latest photo (or a guess from how many riders use the app).
+function est(tr,c,t,k){
+  const i=lastDep(tr,t),on=i<0?[]:onAt(tr,c,t),app=on.filter(r=>r.app);
+  let ph=null;for(const p of tr.photos)if(p.c===c&&p.t<=t)ph=p;
+  let untr;
+  if(ph){const s=ph.set.filter(r=>tr.arr[r.d]>t).length;untr=ph.set.length?ph.untr*s/ph.set.length:ph.untr*Math.pow(.85,Math.max(0,i-ph.j))}
+  else untr=app.length*(1-A)/A;
+  if(k==null)return{n:app.length+untr,app:app.length,ph,real:on.length};
+  const known=app.filter(r=>r.d>k).length,ku=app.length?untr*known/app.length:untr*.8;
+  const w=W[tr.dir];let fut=0;
+  for(let j=i+1;j<k;j++)if(tailOff[tr.dir][j]>0)fut+=tr.demand*w.on[j]/sumOn[tr.dir]*tailOff[tr.dir][k]/tailOff[tr.dir][j]/2;
+  return{n:known+ku+fut,app:app.length,ph};
+}
+const spots=n=>Math.max(0,Math.min(CAP,CAP-Math.round(n)));
+
+// ---- State, clock, routing ----
+let T=445,speed=10,run=true,dir="S",stIdx=12,cmp=false,obCar=0,last=performance.now(),obKey="";
+try{const s=JSON.parse(localStorage.getItem("bcc")||"{}");if(s.dir==="S"||s.dir==="N")dir=s.dir;if(Number.isInteger(s.st)&&s.st>=0&&s.st<N)stIdx=s.st}catch(e){}
+const save=()=>{try{localStorage.setItem("bcc",JSON.stringify({dir,st:stIdx}))}catch(e){}};
+const kOf=()=>dir==="S"?stIdx:N-1-stIdx;
+const END=Math.max(...TR.map(t=>t.arr[N-1]))+4;
+const toast=(m)=>{const e=$("toast");e.textContent=m;e.classList.add("on");clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove("on"),4200)};
+
+$("st").innerHTML=ST.map((s,i)=>`<option value="${i}">${s[0]}</option>`).join("");
+function syncPick(){$("st").value=String(stIdx);document.querySelectorAll("[data-dir]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.dir===dir)))}
+$("st").addEventListener("change",e=>{stIdx=+e.target.value;save();buildRows();draw()});
+document.querySelectorAll("[data-dir]").forEach(b=>b.addEventListener("click",()=>{dir=b.dataset.dir;save();syncPick();buildRows();obKey="";draw()}));
+document.querySelectorAll("[data-sp]").forEach(b=>b.addEventListener("click",()=>{speed=+b.dataset.sp;document.querySelectorAll("[data-sp]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));if(!run)togglePlay()}));
+const ICP='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',ICR='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.7l-10-6.5A1 1 0 0 0 8 5.5z"/></svg>';
+function setPlay(){$("play").innerHTML=run?ICP:ICR;$("play").setAttribute("aria-label",run?"Pause":"Play")}
+function togglePlay(){run=!run;setPlay()}
+const setH=(el,h)=>{if(el._h!==h){el.innerHTML=h;el._h=h}};
+$("play").addEventListener("click",togglePlay);
+$("rst").addEventListener("click",()=>{T=445;you=null;userPhotos=[];rerun();renderTag();obKey="";draw()});
+$("cmp").addEventListener("click",()=>{cmp=!cmp;$("cmp").setAttribute("aria-pressed",String(cmp));$("cmp").textContent=cmp?"Back to the app":"Compare: what you know today";draw()});
+function route(){const v=["platform","onboard","line"].includes(location.hash.slice(1))?location.hash.slice(1):"platform";
+  for(const x of["platform","onboard","line"])$("v-"+x).classList.toggle("hide",x!==v);
+  document.querySelectorAll("nav.tabs a").forEach(a=>{if(a.hash==="#"+v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
+  draw()}
+addEventListener("hashchange",route);
+
+// ---- Platform view ----
+const rackHTML=(filled,q)=>{let h="";for(let i=0;i<CAP;i++)h+=q?`<div class="slot q">?</div>`:i<filled?`<div class="slot f"><svg><use href="#bk"/></svg></div>`:`<div class="slot o"></div>`;return h};
+function upcoming(k,t){return TR.filter(tr=>tr.dir===dir&&t<tr.dp[k]).sort((a,b)=>a.arr[k]-b.arr[k])}
+function drawPlatform(){
+  const k=kOf(),names=nm(dir),dest=dir==="S"?"San Jose":"San Francisco";$("stName").textContent=ST[stIdx][0];
+  if(k===N-1){$("trainLine").textContent=`${ST[stIdx][0]} is the last stop toward ${dest}.`;$("advice").textContent="Switch direction to see trains leaving here.";setH($("cars"),"");$("fresh").textContent="";setH($("brd"),"");return}
+  const up=upcoming(k,T);
+  setH($("brd"),up.slice(0,4).map(tr=>{const s=[0,1].map(c=>spots(est(tr,c,T,k).n));
+    return`<tr><td><span class="chip">${tr.id}</span></td><td class="t">${fmt(tr.arr[k])}</td>${s.map(v=>`<td class="r">${cmp?"?":v?v+" open":'<span class="full">Full</span>'}</td>`).join("")}</tr>`}).join("")||`<tr><td colspan="4">No more sample trains this morning. Restart the clock.</td></tr>`);
+  const tr=up[0];
+  if(!tr){$("trainLine").textContent="No more sample trains this morning.";$("advice").textContent="Press restart to run the morning again.";setH($("cars"),"");$("fresh").textContent="";return}
+  const e=[0,1].map(c=>est(tr,c,T,k)),s=e.map(x=>spots(x.n)),mins=Math.max(0,Math.round(tr.arr[k]-T));
+  $("trainLine").innerHTML=`<span class="chip">${tr.id}</span> to ${dest} · arrives ${fmt(tr.arr[k])} · <b>${tr.arr[k]<=T?"boarding now":mins<1?"under a minute":"in "+mins+" min"}</b>`;
+  const best=s[0]===s[1]?-1:s[0]>s[1]?0:1;
+  if(cmp)$("advice").textContent="Today, you find out when the doors open.";
+  else if(!s[0]&&!s[1]){const nx=up.slice(1).find(x=>[0,1].some(c=>spots(est(x,c,T,k).n)>0));$("advice").textContent="Both bike cars look full."+(nx?` ${nx.id} at ${fmt(nx.arr[k])} should have room.`:"")}
+  else{const b=best<0?0:best;$("advice").textContent=best<0?`Either bike car works, about ${s[0]} open spots each.`:`Wait at Bike car ${b+1}. About ${s[b]} open spot${s[b]===1?"":"s"}${s[b]<=3?", so it's tight":""}.`}
+  setH($("cars"),[0,1].map(c=>{const isBest=!cmp&&s[c]>0&&best===c,full=!cmp&&!s[c];
+    return`<div class="car${isBest?" best":""}${full?" isfull":""}">${isBest?'<span class="pin">Wait here</span>':""}<div class="body"><div class="win"></div><header><h3><svg><use href="#bk"/></svg>Bike car ${c+1}</h3><span class="num big${full?" full":""}">${cmp?"?":s[c]?s[c]+"<small>open</small>":"Full"}</span></header><div class="in"><div class="rack" role="img" aria-label="${cmp?"Unknown":36-s[c]+" of 36 racks taken"}">${rackHTML(CAP-s[c],cmp)}</div></div></div><i class="bog"></i><i class="bog"></i></div>`}).join(""));
+  if(cmp){$("fresh").textContent="No data: no app, no count.";return}
+  const i=lastDep(tr,T),ph=e.map(x=>x.ph).filter(Boolean).sort((a,b)=>b.t-a.t)[0],tags=tr.rs.filter(r=>r.app&&tr.dp[r.o]<=T&&T<tr.arr[r.d]).length;
+  $("fresh").textContent=i<0?`${tr.id} hasn't left yet. Estimate from a typical morning until riders tag their bikes.`:
+    (ph?`Racks photo-checked by ${ph.who} at ${names[ph.j]}, ${Math.max(0,Math.round(T-ph.t))} min ago. `:"")+`${tags} rider${tags===1?"":"s"} on board tagged their stop.`;
+}
+
+// ---- On board view ----
+const running=()=>TR.filter(tr=>tr.dir===dir&&tr.dep<=T&&!done(tr,T));
+function obTrain(){const id=$("obTrain").value;return running().find(t=>t.id===id)||null}
+function curO(tr){const a=atStop(tr,T);return a>=0?a:lastDep(tr,T)}
+function drawOnboard(){
+  const rs=running(),names=nm(dir),key=dir+"|"+rs.map(t=>t.id).join(",");
+  if(key!==obKey.split("#")[0]){const keep=$("obTrain").value;$("obTrain").innerHTML=rs.map(t=>`<option value="${t.id}">${t.id} to ${dir==="S"?"San Jose":"San Francisco"}</option>`).join("")||`<option value="">No trains running yet</option>`;if(rs.some(t=>t.id===keep))$("obTrain").value=keep;obKey=key+"#"}
+  const tr=obTrain();
+  $("tagBtn").disabled=$("saveCnt").disabled=!tr;
+  if(!tr){$("obWhere").textContent="No sample train is running in this direction right now. Speed up the clock or restart.";$("obDest").innerHTML="";return}
+  const a=atStop(tr,T),o=curO(tr);
+  $("obWhere").textContent=a>=0?`${tr.id} is stopped at ${names[a]}.`:`${tr.id} is between ${names[o]} and ${names[o+1]}.`;
+  const dk=tr.id+":"+o;
+  if(obKey.split("#")[1]!==dk){const keep=+$("obDest").value;$("obDest").innerHTML=names.map((n,j)=>j>o?`<option value="${j}">${n}</option>`:"").join("");if(keep>o)$("obDest").value=String(keep);obKey=obKey.split("#")[0]+"#"+dk}
+  renderTag();
+}
+function renderTag(){const el=$("tag");if(!you){el.classList.add("hide");return}
+  const names=nm(you.t.dir),gone=T>=you.t.arr[you.d];el.classList.remove("hide");
+  el.innerHTML=`<small>Train ${you.t.id} · Bike car ${you.pick+1}</small><span class="num">${names[you.d]}</span><small>${gone?"You've arrived. Your rack is open for the next rider.":you.d===you.o+1?`Riders waiting at ${names[you.d]} will see your rack open up when you get off.`:`Riders at ${names[you.o+1]} through ${names[you.d-1]} now count your bike. At ${names[you.d]}, your rack opens up.`}</small><button class="x" id="untag">Remove my tag</button>`;
+  $("untag").addEventListener("click",()=>{you=null;rerun();renderTag();draw();toast("Tag removed.")})}
+document.querySelectorAll("[data-car]").forEach(b=>b.addEventListener("click",()=>{obCar=+b.dataset.car;document.querySelectorAll("[data-car]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));$("phCar").textContent="Bike car "+(obCar+1)}));
+$("tagBtn").addEventListener("click",()=>{const tr=obTrain();if(!tr)return;const d=+$("obDest").value;if(!(d>curO(tr)))return;
+  you={t:tr,o:curO(tr),d,pick:obCar,you:true,u:0,u2:0,u3:0};rerun();renderTag();draw();
+  toast(`Tagged. Riders waiting down the line now see one fewer spot in Bike car ${obCar+1} until ${nm(tr.dir)[d]}.`)});
+
+let model=null,count=0;
+const setCnt=n=>{count=Math.max(0,Math.min(CAP+10,n));$("cnt").textContent=count};
+$("mi").addEventListener("click",()=>setCnt(count-1));$("pl").addEventListener("click",()=>setCnt(count+1));
+const loadJs=src=>new Promise((ok,no)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=()=>no(new Error("load"));document.head.appendChild(s)});
+async function getModel(){
+  if(model)return model;
+  const st=$("phStatus"),pg=$("phProg");pg.classList.remove("hide");st.textContent="Loading the bike detector…";
+  await loadJs("lib/tf.min.js");await loadJs("lib/coco-ssd.min.js");
+  // Shows real download progress for the model files. (Also decodes base64 .txt shards, if a host can't serve binary files.)
+  const TOTAL=18561843,of=window.fetch;let got=0;
+  window.fetch=async(u,o)=>{const res=await of(u,o),s=String(u&&u.url||u);if(!/model\//.test(s)||!res.body)return res;
+    const rd=res.body.getReader(),parts=[];for(;;){const{done:dn,value}=await rd.read();if(dn)break;parts.push(value);got+=value.length;pg.value=Math.min(1,got/TOTAL);st.textContent=`Loading the bike detector… ${(got/1048576).toFixed(1)} of 17.7 MB`}
+    const blob=new Blob(parts);
+    if(!/\.txt(\?|$)/.test(s))return new Response(blob,{status:res.status,headers:res.headers});
+    const bin=atob(await blob.text()),buf=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+    return new Response(buf.buffer,{status:200,headers:{"Content-Type":"application/octet-stream"}})};
+  try{model=await cocoSsd.load({modelUrl:new URL("model/model.json",location.href).href})}finally{window.fetch=of;pg.classList.add("hide")}
+  return model;
+}
+$("ph").addEventListener("change",async e=>{
+  const f=e.target.files&&e.target.files[0];if(!f)return;const st=$("phStatus");
+  try{
+    const img=new Image(),url=URL.createObjectURL(f);img.src=url;await img.decode();
+    const cv=$("cv"),sc=Math.min(1,1280/img.naturalWidth);cv.width=Math.round(img.naturalWidth*sc);cv.height=Math.round(img.naturalHeight*sc);
+    const g=cv.getContext("2d");g.drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(url);cv.classList.remove("hide");$("phEmpty").classList.add("hide");
+    const m=await getModel();st.textContent="Looking for bikes…";
+    const det=(await m.detect(cv,100,.25)).filter(d=>d.class==="bicycle");
+    const lw=Math.max(2,cv.width/300);g.lineWidth=lw;g.font=`700 ${Math.round(lw*8)}px Barlow, sans-serif`;
+    det.forEach((d,i)=>{const[x,y,w,h]=d.bbox;g.strokeStyle="#f2c230";g.strokeRect(x,y,w,h);const lbl=String(i+1),tw=g.measureText(lbl).width+lw*4;g.fillStyle="#f2c230";g.fillRect(x,y,tw,lw*11);g.fillStyle="#15171a";g.fillText(lbl,x+lw*2,y+lw*8.5)});
+    setCnt(det.length);
+    st.textContent=det.length?`Found ${det.length} bike${det.length===1?"":"s"}. Check the boxes and fix the number if some are hidden.`:"No bikes found in this photo. Try a wider shot, or count by hand with + and −.";
+  }catch(err){st.textContent="Couldn't run the detector here. Count by hand with + and −, then save.";$("phProg").classList.add("hide")}
+  e.target.value="";
+});
+$("saveCnt").addEventListener("click",()=>{const tr=obTrain();if(!tr)return;const on=onAt(tr,obCar,T),set=on.filter(r=>r.app);
+  userPhotos.push({tr,c:obCar,t:T,j:curO(tr),n:count,untr:Math.max(0,count-set.length),set,who:"you"});rerun();draw();
+  toast(`Saved: ${count} bikes in Bike car ${obCar+1} on ${tr.id}. Riders down the line now see about ${Math.max(0,CAP-count)} open spots.`)});
+
+// ---- Line view ----
+const ROW=34;
+const SHORT={"South San Francisco":"South SF","San Jose Diridon":"San Jose"};
+function buildRows(){const names=nm(dir),k=kOf();$("pills").innerHTML="";$("rows").innerHTML=names.map((n,j)=>`<div class="row${j===k?" me":""}"><span class="dot"><i></i></span><span>${SHORT[n]||n}</span></div>`).join("");
+  $("lineTitle").textContent=dir==="S"?"Southbound this morning":"Northbound this morning"}
+function drawLine(){
+  const trs=TR.filter(t=>t.dir===dir),names=nm(dir);
+  $("bNo").textContent=trs.reduce((a,t)=>a+t.b0,0);$("bYes").textContent=trs.reduce((a,t)=>a+t.b1,0);
+  const pw=$("pills"),live=trs.filter(t=>t.dep<=T&&!done(t,T)),ids=new Set(live.map(t=>t.id));
+  for(const el of [...pw.children])if(!ids.has(el.dataset.id))el.remove();
+  for(const t of live){let el=pw.querySelector(`[data-id="${t.id}"]`);if(!el){el=document.createElement("div");el.className="pill";el.dataset.id=t.id;pw.appendChild(el)}
+    el.style.top=((fpos(t,T)+.5)*ROW)+"px";
+    setH(el,`<b>${t.id}</b>${[0,1].map(c=>{const e=est(t,c,T),n=Math.min(CAP,Math.round(e.n));return`<div class="mb">Car ${c+1}<span><i class="${n>=CAP?"full":""}" style="width:${n/CAP*100}%"></i></span>${n} <em>(${e.real})</em></div>`}).join("")}`)}
+  $("ovt").innerHTML=trs.map(t=>`<tr><td><span class="chip">${t.id}</span></td><td>${fmt(t.dep)}</td><td class="r">${t.peak} of 72</td><td class="t">${SHORT[names[t.peakAt]]||names[t.peakAt]}</td><td class="r">${t.b0?`<span class="full">${t.b0}</span>`:0}</td><td class="r">${t.b1}</td></tr>`).join("");
+}
+$("ad").addEventListener("input",e=>{A=+e.target.value/100;$("adLbl").textContent=$("adPct").textContent=e.target.value+"%";rerun();draw()});
+
+function draw(){$("clk").textContent=fmt(T);const v=location.hash.slice(1);
+  if(v==="onboard")drawOnboard();else if(v==="line")drawLine();else drawPlatform()}
+function tick(now){const dt=now-last;last=now;if(run){T+=dt/60000*speed;if(T>END){T=END;togglePlay()}}}
+setInterval(()=>{tick(performance.now());draw()},500);
+rerun();syncPick();setPlay();buildRows();route();
+}
+</script>
+</body>
+</html>
